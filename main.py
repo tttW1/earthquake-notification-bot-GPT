@@ -19,6 +19,7 @@ except ImportError:
 FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/eqvol.xml"
 TIMEOUT = 20
 SEEN_IDS_FILE = "seen_ids.json"
+TEST_XML_FILE = "test_data/test_earthquake.xml"
 JST = timezone(timedelta(hours=9))
 
 ATOM_NS = {"atom": "http://www.w3.org/2005/Atom"}
@@ -250,6 +251,31 @@ def extract_earthquake_details(root):
         "observation_stations": observation_stations,
         "max_intensity_station_count": max_intensity_station_count,
     }
+
+
+def run_test():
+    """テスト通知。フィード取得・履歴の読み書きはしない。"""
+    path = os.getenv("TEST_XML_PATH", TEST_XML_FILE)
+    with open(path, "rb") as file:
+        root = SafeET.fromstring(file.read())
+
+    detail = {
+        "success": True,
+        "title": (
+            get_text(root, "Head", "Title")
+            or get_text(root, "Control", "Title")
+        ),
+        "report_time": get_text(root, "Head", "ReportDateTime"),
+    }
+    detail.update(extract_earthquake_details(root))
+
+    category = classify_information(detail["title"]) or "その他の地震情報"
+    message = "【テスト通知】\n" + build_message(
+        {"link": "", "updated": ""}, detail, category
+    )
+
+    print(message)
+    return 0 if send_telegram(message) else 1
 
 def fetch_feed():
     return fetch_xml(FEED_URL)
@@ -651,6 +677,9 @@ def main():
         help="地震関連以外も含めてフィード項目を処理候補にします（津波は常に除外）。",
     )
     args = parser.parse_args()
+    if os.getenv("TEST_MODE") == "true":
+        return run_test()
+
 
     try:
         xml_data = fetch_feed()
