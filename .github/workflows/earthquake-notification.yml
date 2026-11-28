@@ -2,6 +2,11 @@ name: Earthquake Notification Bot
 
 on:
   workflow_dispatch:
+    inputs:
+      test_mode:
+        description: "テスト通知のみ実行（フィード取得・履歴更新なし）"
+        type: boolean
+        default: false
   schedule:
     - cron: "*/5 * * * *"
 
