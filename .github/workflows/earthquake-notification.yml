@@ -47,6 +47,7 @@ jobs:
 
       - name: Run earthquake information program
         env:
+          TEST_MODE: ${{ inputs.test_mode }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py
