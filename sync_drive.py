@@ -10,7 +10,7 @@ from googleapiclient.errors import HttpError
 SCOPES = ['https://www.googleapis.com/auth/drive']
 RETRIES = 3
 
-EXCLUDE_DIRS = {'.git', '.github', '__pycache__', 'node_modules', '.venv', 'venv', '.idea', '.vscode'}
+EXCLUDE_DIRS = {'.git', '__pycache__', 'node_modules', '.venv', 'venv', '.idea', '.vscode'}
 EXCLUDE_FILES = {'sync_drive.py', '.env', '.DS_Store', 'credentials.json', 'service_account.json'}
 EXCLUDE_SUFFIXES = ('.pem', '.key', '.p12', '.pyc')
 EXCLUDE_PREFIXES = ('.env',)  # .env.local などもまとめて除外
