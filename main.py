@@ -191,6 +191,9 @@ def extract_earthquake_details(root):
         for pref in observation:
             if pref.tag.split("}")[-1] != "Pref":
                 continue
+            pref_name = get_text(pref, "Name")
+            pref_code = get_text(pref, "Code")
+
 
             for area_element in pref:
                 if area_element.tag.split("}")[-1] != "Area":
@@ -231,6 +234,8 @@ def extract_earthquake_details(root):
                             "name": station_name,
                             "city": city_name,
                             "code": station_code,
+                            "pref": pref_name,
+                            "pref_code": pref_code,
                             "intensity": station_intensity,
                         })
 
@@ -592,6 +597,13 @@ def intensity_rank(value):
         return len(INTENSITY_ORDER)
 
 
+def pref_sort_key(pref_code):
+    try:
+        return (0, int(pref_code))
+    except (TypeError, ValueError):
+        return (1, 0)
+
+
 def build_station_lines(stations):
     if not stations:
         return []
@@ -603,17 +615,26 @@ def build_station_lines(stations):
     lines = ["", "【観測点ごとの震度】"]
     for index, intensity in enumerate(sorted(groups, key=intensity_rank)):
         members = groups[intensity]
-        if index == 0:
-            names = [member["name"] for member in members]
-        else:
-            names = list(dict.fromkeys(
-                member["city"] or member["name"] for member in members
-            ))
-        joined = "、".join(names)
         lines.append(
-            f"震度{format_intensity(intensity)}"
-            f"（{len(members)}地点）：{joined}"
+            f"震度{format_intensity(intensity)}（{len(members)}地点）"
         )
+
+        prefectures = {}
+        for member in members:
+            key = (member.get("pref_code", ""), member.get("pref", ""))
+            prefectures.setdefault(key, []).append(member)
+
+        for key in sorted(prefectures, key=lambda k: pref_sort_key(k[0])):
+            pref_members = prefectures[key]
+            if index == 0:
+                names = [member["name"] for member in pref_members]
+            else:
+                names = list(dict.fromkeys(
+                    member["city"] or member["name"]
+                    for member in pref_members
+                ))
+            lines.append(key[1] or "都道府県不明")
+            lines.append("、".join(names))
 
     return lines
 
@@ -632,7 +653,7 @@ def build_message(entry, detail, category):
         ("震央地名", detail.get("epicenter", "")),
         ("震源の深さ", detail.get("depth", "")),
         ("マグニチュード", detail.get("magnitude", "")),
-        ("最大震度", detail.get("max_intensity", "")),
+        ("最大震度", format_intensity(detail.get("max_intensity", ""))),
     )
 
     for label, value in fields:
