@@ -517,8 +517,32 @@ def save_seen_ids(seen_ids):
             pass
         return False
 
+def split_message(message, limit=4000):
+    """Telegramの1通の上限(4096文字)を超える場合に行単位で分割する。"""
+    chunks = []
+    current = ""
+    for line in message.split("\n"):
+        candidate = f"{current}\n{line}" if current else line
+        if len(candidate) <= limit:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+        current = line[:limit]
+    if current:
+        chunks.append(current)
+    return chunks or [message]
+
 
 def send_telegram(message):
+    chunks = split_message(message)
+    if len(chunks) > 1:
+        for index, chunk in enumerate(chunks):
+            if not send_telegram(chunk):
+                return False
+            if index < len(chunks) - 1:
+                time.sleep(1.1)
+        return True
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
@@ -552,6 +576,46 @@ def send_telegram(message):
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
         print("Telegram送信エラー:", error)
         return False
+
+INTENSITY_ORDER = ("7", "6+", "6-", "5+", "5-", "4", "3", "2", "1")
+INTENSITY_LABELS = {"5-": "5弱", "5+": "5強", "6-": "6弱", "6+": "6強"}
+
+
+def format_intensity(value):
+    return INTENSITY_LABELS.get(value, value)
+
+
+def intensity_rank(value):
+    try:
+        return INTENSITY_ORDER.index(value)
+    except ValueError:
+        return len(INTENSITY_ORDER)
+
+
+def build_station_lines(stations):
+    if not stations:
+        return []
+
+    groups = {}
+    for station in stations:
+        groups.setdefault(station["intensity"], []).append(station)
+
+    lines = ["", "【観測点ごとの震度】"]
+    for index, intensity in enumerate(sorted(groups, key=intensity_rank)):
+        members = groups[intensity]
+        if index == 0:
+            names = [member["name"] for member in members]
+        else:
+            names = list(dict.fromkeys(
+                member["city"] or member["name"] for member in members
+            ))
+        joined = "、".join(names)
+        lines.append(
+            f"震度{format_intensity(intensity)}"
+            f"（{len(members)}地点）：{joined}"
+        )
+
+    return lines
 
 
 def build_message(entry, detail, category):
@@ -589,6 +653,10 @@ def build_message(entry, detail, category):
         lines.append(f"詳細：{entry['link']}")
     if not detail.get("success", False):
         lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
+
+    lines.extend(
+        build_station_lines(detail.get("observation_stations", []))
+    )
 
     return "\n".join(lines)
 
