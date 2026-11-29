@@ -17,7 +17,7 @@
     <InfoKind>震度速報</InfoKind>
     <InfoKindVersion>1.0_0</InfoKindVersion>
     <Headline>
-      <Text>　５日０６時５５分ころ、地震による強い揺れを感じました。震度３以上が観測された地域をお知らせします。</Text>
+      <Text>　５日０６時５５分ころ、地震による強い揺れを感じました。震度３以上が観測された地域をお知らせます。</Text>
       <Information type="震度速報">
         <Item>
           <Kind><Name>震度３</Name></Kind>
