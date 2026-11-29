@@ -1,3 +1,4 @@
+import glob
 import argparse
 import json
 import os
@@ -19,6 +20,7 @@ except ImportError:
 FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/eqvol.xml"
 TIMEOUT = 20
 SEEN_IDS_FILE = "seen_ids.json"
+TEST_XML_DIR = "test_data"
 JST = timezone(timedelta(hours=9))
 
 ATOM_NS = {"atom": "http://www.w3.org/2005/Atom"}
@@ -250,6 +252,56 @@ def extract_earthquake_details(root):
         "observation_stations": observation_stations,
         "max_intensity_station_count": max_intensity_station_count,
     }
+
+
+def run_test():
+    """テスト通知。フィード取得・履歴の読み書きはしない。"""
+    paths = sorted(glob.glob(os.path.join(TEST_XML_DIR, "*.xml")))
+    if not paths:
+        print("テスト用XMLが見つかりません:", TEST_XML_DIR)
+        return 1
+
+    prepared = []
+    for path in paths:
+        with open(path, "rb") as file:
+            root = SafeET.fromstring(file.read())
+
+        detail = {
+            "success": True,
+            "title": (
+                get_text(root, "Head", "Title")
+                or get_text(root, "Control", "Title")
+            ),
+            "report_time": get_text(root, "Head", "ReportDateTime"),
+        }
+        detail.update(extract_earthquake_details(root))
+
+        prepared.append({
+            "entry": {"link": "", "updated": ""},
+            "detail": detail,
+            "category": (
+                classify_information(detail["title"])
+                or "その他の地震情報"
+            ),
+        })
+
+    prepared.sort(key=chronological_key)
+    print("テスト通知件数:", len(prepared))
+
+    for index, item in enumerate(prepared):
+        message = "【テスト通知】\n" + build_message(
+            item["entry"], item["detail"], item["category"]
+        )
+        print("-" * 35)
+        print(message)
+
+        if not send_telegram(message):
+            return 1
+
+        if index < len(prepared) - 1:
+            time.sleep(1.1)
+
+    return 0
 
 def fetch_feed():
     return fetch_xml(FEED_URL)
@@ -651,6 +703,9 @@ def main():
         help="地震関連以外も含めてフィード項目を処理候補にします（津波は常に除外）。",
     )
     args = parser.parse_args()
+    if os.getenv("TEST_MODE") == "true":
+        return run_test()
+
 
     try:
         xml_data = fetch_feed()
