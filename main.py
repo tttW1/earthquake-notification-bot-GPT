@@ -238,6 +238,32 @@ def extract_earthquake_details(root):
                             "pref_code": pref_code,
                             "intensity": station_intensity,
                         })
+    observation_areas = []
+
+    if observation is not None:
+        for pref in observation:
+            if pref.tag.split("}")[-1] != "Pref":
+                continue
+
+            for area_element in pref:
+                if area_element.tag.split("}")[-1] != "Area":
+                    continue
+
+                area_name = get_text(area_element, "Name")
+                area_intensity = to_half_width(
+                    get_text(area_element, "MaxInt")
+                )
+
+                if not area_name or not area_intensity:
+                    continue
+
+                observation_areas.append({
+                    "name": area_name,
+                    "code": get_text(area_element, "Code"),
+                    "intensity": area_intensity,
+                })
+
+
 
     max_intensity_station_count = None
 
@@ -255,6 +281,8 @@ def extract_earthquake_details(root):
         "magnitude": to_half_width(magnitude),
         "max_intensity": max_intensity,
         "observation_stations": observation_stations,
+        "observation_areas": observation_areas,
+        "target_time": get_text(root, "Head", "TargetDateTime"),
         "max_intensity_station_count": max_intensity_station_count,
     }
 
@@ -638,8 +666,55 @@ def build_station_lines(stations):
 
     return lines
 
+def area_sort_key(area_code):
+    try:
+        return (0, int(area_code))
+    except (TypeError, ValueError):
+        return (1, 0)
+
+
+def build_shindo_sokuho_message(entry, detail):
+    lines = ["【震度速報】"]
+
+    target_time = format_time(detail.get("target_time", ""))
+    if target_time:
+        lines.append(f"観測時刻：{target_time}")
+
+    groups = {}
+    for area in detail.get("observation_areas", []):
+        groups.setdefault(area["intensity"], []).append(area)
+
+    for intensity in sorted(groups, key=intensity_rank):
+        members = sorted(
+            groups[intensity],
+            key=lambda area: area_sort_key(area["code"]),
+        )
+        names = list(dict.fromkeys(area["name"] for area in members))
+        lines.append(f"震度{format_intensity(intensity)}")
+        lines.append("、".join(names))
+
+    report_time = format_time(
+        detail.get("report_time") or entry.get("updated", ""),
+        include_seconds=True,
+    )
+    if report_time:
+        lines.append(f"発表時刻：{report_time}")
+
+    if entry.get("link"):
+        lines.append(f"詳細：{entry['link']}")
+    if not detail.get("success", False):
+        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
+
+    return "\n".join(lines)
+
+
+
 
 def build_message(entry, detail, category):
+    if category == "震度速報":
+        return build_shindo_sokuho_message(entry, detail)
+
+
     lines = [f"【{category}】"]
 
     origin_time = format_time(
