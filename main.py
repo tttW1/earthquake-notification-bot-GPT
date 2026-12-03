@@ -191,6 +191,9 @@ def extract_earthquake_details(root):
         for pref in observation:
             if pref.tag.split("}")[-1] != "Pref":
                 continue
+            pref_name = get_text(pref, "Name")
+            pref_code = get_text(pref, "Code")
+
 
             for area_element in pref:
                 if area_element.tag.split("}")[-1] != "Area":
@@ -231,8 +234,36 @@ def extract_earthquake_details(root):
                             "name": station_name,
                             "city": city_name,
                             "code": station_code,
+                            "pref": pref_name,
+                            "pref_code": pref_code,
                             "intensity": station_intensity,
                         })
+    observation_areas = []
+
+    if observation is not None:
+        for pref in observation:
+            if pref.tag.split("}")[-1] != "Pref":
+                continue
+
+            for area_element in pref:
+                if area_element.tag.split("}")[-1] != "Area":
+                    continue
+
+                area_name = get_text(area_element, "Name")
+                area_intensity = to_half_width(
+                    get_text(area_element, "MaxInt")
+                )
+
+                if not area_name or not area_intensity:
+                    continue
+
+                observation_areas.append({
+                    "name": area_name,
+                    "code": get_text(area_element, "Code"),
+                    "intensity": area_intensity,
+                })
+
+
 
     max_intensity_station_count = None
 
@@ -250,6 +281,8 @@ def extract_earthquake_details(root):
         "magnitude": to_half_width(magnitude),
         "max_intensity": max_intensity,
         "observation_stations": observation_stations,
+        "observation_areas": observation_areas,
+        "target_time": get_text(root, "Head", "TargetDateTime"),
         "max_intensity_station_count": max_intensity_station_count,
     }
 
@@ -517,8 +550,32 @@ def save_seen_ids(seen_ids):
             pass
         return False
 
+def split_message(message, limit=4000):
+    """Telegramの1通の上限(4096文字)を超える場合に行単位で分割する。"""
+    chunks = []
+    current = ""
+    for line in message.split("\n"):
+        candidate = f"{current}\n{line}" if current else line
+        if len(candidate) <= limit:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+        current = line[:limit]
+    if current:
+        chunks.append(current)
+    return chunks or [message]
+
 
 def send_telegram(message):
+    chunks = split_message(message)
+    if len(chunks) > 1:
+        for index, chunk in enumerate(chunks):
+            if not send_telegram(chunk):
+                return False
+            if index < len(chunks) - 1:
+                time.sleep(1.1)
+        return True
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
@@ -553,8 +610,111 @@ def send_telegram(message):
         print("Telegram送信エラー:", error)
         return False
 
+INTENSITY_ORDER = ("7", "6+", "6-", "5+", "5-", "4", "3", "2", "1")
+INTENSITY_LABELS = {"5-": "5弱", "5+": "5強", "6-": "6弱", "6+": "6強"}
+
+
+def format_intensity(value):
+    return INTENSITY_LABELS.get(value, value)
+
+
+def intensity_rank(value):
+    try:
+        return INTENSITY_ORDER.index(value)
+    except ValueError:
+        return len(INTENSITY_ORDER)
+
+
+def pref_sort_key(pref_code):
+    try:
+        return (0, int(pref_code))
+    except (TypeError, ValueError):
+        return (1, 0)
+
+
+def build_station_lines(stations):
+    if not stations:
+        return []
+
+    groups = {}
+    for station in stations:
+        groups.setdefault(station["intensity"], []).append(station)
+
+    lines = ["", "【観測点ごとの震度】"]
+    for index, intensity in enumerate(sorted(groups, key=intensity_rank)):
+        members = groups[intensity]
+        lines.append(
+            f"震度{format_intensity(intensity)}（{len(members)}地点）"
+        )
+
+        prefectures = {}
+        for member in members:
+            key = (member.get("pref_code", ""), member.get("pref", ""))
+            prefectures.setdefault(key, []).append(member)
+
+        for key in sorted(prefectures, key=lambda k: pref_sort_key(k[0])):
+            pref_members = prefectures[key]
+            if index == 0:
+                names = [member["name"] for member in pref_members]
+            else:
+                names = list(dict.fromkeys(
+                    member["city"] or member["name"]
+                    for member in pref_members
+                ))
+            lines.append(key[1] or "都道府県不明")
+            lines.append("、".join(names))
+
+    return lines
+
+def area_sort_key(area_code):
+    try:
+        return (0, int(area_code))
+    except (TypeError, ValueError):
+        return (1, 0)
+
+
+def build_shindo_sokuho_message(entry, detail):
+    lines = ["【震度速報】"]
+
+    target_time = format_time(detail.get("target_time", ""))
+    if target_time:
+        lines.append(f"観測時刻：{target_time}")
+
+    groups = {}
+    for area in detail.get("observation_areas", []):
+        groups.setdefault(area["intensity"], []).append(area)
+
+    for intensity in sorted(groups, key=intensity_rank):
+        members = sorted(
+            groups[intensity],
+            key=lambda area: area_sort_key(area["code"]),
+        )
+        names = list(dict.fromkeys(area["name"] for area in members))
+        lines.append(f"震度{format_intensity(intensity)}")
+        lines.append("、".join(names))
+
+    report_time = format_time(
+        detail.get("report_time") or entry.get("updated", ""),
+        include_seconds=True,
+    )
+    if report_time:
+        lines.append(f"発表時刻：{report_time}")
+
+    if entry.get("link"):
+        lines.append(f"詳細：{entry['link']}")
+    if not detail.get("success", False):
+        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
+
+    return "\n".join(lines)
+
+
+
 
 def build_message(entry, detail, category):
+    if category == "震度速報":
+        return build_shindo_sokuho_message(entry, detail)
+
+
     lines = [f"【{category}】"]
 
     origin_time = format_time(
@@ -568,7 +728,7 @@ def build_message(entry, detail, category):
         ("震央地名", detail.get("epicenter", "")),
         ("震源の深さ", detail.get("depth", "")),
         ("マグニチュード", detail.get("magnitude", "")),
-        ("最大震度", detail.get("max_intensity", "")),
+        ("最大震度", format_intensity(detail.get("max_intensity", ""))),
     )
 
     for label, value in fields:
@@ -589,6 +749,10 @@ def build_message(entry, detail, category):
         lines.append(f"詳細：{entry['link']}")
     if not detail.get("success", False):
         lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
+
+    lines.extend(
+        build_station_lines(detail.get("observation_stations", []))
+    )
 
     return "\n".join(lines)
 
