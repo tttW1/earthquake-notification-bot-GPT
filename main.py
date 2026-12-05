@@ -263,6 +263,33 @@ def extract_earthquake_details(root):
                     "intensity": area_intensity,
                 })
 
+    max_lg_intensity = get_text(
+        root, "Body", "Intensity", "Observation", "MaxLgInt"
+    )
+    lg_areas = []
+
+    if observation is not None:
+        for pref in observation:
+            if pref.tag.split("}")[-1] != "Pref":
+                continue
+
+            for area_element in pref:
+                if area_element.tag.split("}")[-1] != "Area":
+                    continue
+
+                area_name = get_text(area_element, "Name")
+                area_lg = to_half_width(
+                    get_text(area_element, "MaxLgInt")
+                )
+
+                if not area_name or not area_lg:
+                    continue
+
+                lg_areas.append({
+                    "name": area_name,
+                    "code": get_text(area_element, "Code"),
+                    "lg_intensity": area_lg,
+                })
 
 
     max_intensity_station_count = None
@@ -282,6 +309,8 @@ def extract_earthquake_details(root):
         "max_intensity": max_intensity,
         "observation_stations": observation_stations,
         "observation_areas": observation_areas,
+        "max_lg_intensity": to_half_width(max_lg_intensity),
+        "lg_areas": lg_areas,
         "target_time": get_text(root, "Head", "TargetDateTime"),
         "max_intensity_station_count": max_intensity_station_count,
     }
@@ -707,12 +736,63 @@ def build_shindo_sokuho_message(entry, detail):
 
     return "\n".join(lines)
 
+def build_long_period_message(entry, detail):
+    lines = ["【長周期地震動に関する観測情報】"]
+
+    origin_time = format_time(detail.get("origin_time", ""))
+    if origin_time:
+        lines.append(f"発生時刻：{origin_time}")
+
+    fields = (
+        ("震央地名", detail.get("epicenter", "")),
+        ("震源の深さ", detail.get("depth", "")),
+        ("マグニチュード", detail.get("magnitude", "")),
+        ("最大震度", format_intensity(detail.get("max_intensity", ""))),
+        ("最大長周期地震動階級", detail.get("max_lg_intensity", "")),
+    )
+    for label, value in fields:
+        if value:
+            lines.append(f"{label}：{to_half_width(value)}")
+
+    groups = {}
+    for area in detail.get("lg_areas", []):
+        groups.setdefault(area["lg_intensity"], []).append(area)
+
+    for level in sorted(groups, reverse=True):
+        members = sorted(
+            groups[level],
+            key=lambda area: area_sort_key(area["code"]),
+        )
+        names = list(dict.fromkeys(area["name"] for area in members))
+        label = (
+            "長周期地震動階級1未満" if level == "0"
+            else f"長周期地震動階級{level}"
+        )
+        lines.append(label)
+        lines.append("、".join(names))
+
+    report_time = format_time(
+        detail.get("report_time") or entry.get("updated", ""),
+        include_seconds=True,
+    )
+    if report_time:
+        lines.append(f"発表時刻：{report_time}")
+
+    if entry.get("link"):
+        lines.append(f"詳細：{entry['link']}")
+    if not detail.get("success", False):
+        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
+
+    return "\n".join(lines)
 
 
 
 def build_message(entry, detail, category):
     if category == "震度速報":
         return build_shindo_sokuho_message(entry, detail)
+    if category == "長周期地震動に関する観測情報":
+        return build_long_period_message(entry, detail)
+
 
 
     lines = [f"【{category}】"]
