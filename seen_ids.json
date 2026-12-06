@@ -769,5 +769,11 @@
   },
   "https://www.data.jma.go.jp/developer/xml/data/20261205231128_0_VXSE53_270000.xml": {
     "status": "complete"
+  },
+  "https://www.data.jma.go.jp/developer/xml/data/20261206003226_0_VXSE53_270000.xml": {
+    "status": "complete"
+  },
+  "https://www.data.jma.go.jp/developer/xml/data/20261206003432_0_VXSE53_270000.xml": {
+    "status": "complete"
   }
 }
