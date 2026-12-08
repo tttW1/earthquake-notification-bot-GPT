@@ -817,5 +817,8 @@
   },
   "https://www.data.jma.go.jp/developer/xml/data/20261208193254_0_VXSE53_010000.xml": {
     "status": "complete"
+  },
+  "https://www.data.jma.go.jp/developer/xml/data/20261208204451_0_VXSE53_010000.xml": {
+    "status": "complete"
   }
 }
