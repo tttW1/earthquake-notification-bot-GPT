@@ -9,6 +9,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+import html
+
 from datetime import datetime, timedelta, timezone
 
 try:
@@ -634,9 +636,13 @@ def send_telegram(message):
         return False
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
+    text = html.escape(message, quote=False)
+    text = text.replace("\x02", "<b>").replace("\x03", "</b>")
+
     data = urllib.parse.urlencode({
         "chat_id": chat_id,
-        "text": message,
+        "text": text,
+        "parse_mode": "HTML",
     }).encode("utf-8")
 
     request = urllib.request.Request(
@@ -659,6 +665,10 @@ def send_telegram(message):
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
         print("Telegram送信エラー:", error)
         return False
+
+def bold(text):
+    return f"\x02{text}\x03"
+
 
 INTENSITY_ORDER = ("7", "6+", "6-", "5+", "5-", "4", "3", "2", "1")
 INTENSITY_LABELS = {"5-": "5弱", "5+": "5強", "6-": "6弱", "6+": "6強"}
@@ -711,7 +721,7 @@ def build_station_lines(stations):
                     member["city"] or member["name"]
                     for member in pref_members
                 ))
-            lines.append(key[1] or "都道府県不明")
+            lines.append(bold(key[1] or "都道府県不明"))
             lines.append("、".join(names))
 
     return lines
@@ -795,17 +805,22 @@ def build_long_period_message(entry, detail):
         lines.extend(["", "【観測点ごとの長周期地震動階級】"])
 
     for level in sorted(groups, reverse=True):
-        members = sorted(
-            groups[level],
-            key=lambda s: (
-                pref_sort_key(s["pref_code"]),
-                area_sort_key(s["area_code"]),
-                s["code"],
-            ),
-        )
+        members = groups[level]
         label = "階級1未満" if level == "0" else f"階級{level}"
         lines.append(f"{label}（{len(members)}地点）")
-        lines.append("、".join(m["name"] for m in members))
+
+        prefectures = {}
+        for member in members:
+            key = (member["pref_code"], member["pref"])
+            prefectures.setdefault(key, []).append(member)
+
+        for key in sorted(prefectures, key=lambda k: pref_sort_key(k[0])):
+            pref_members = sorted(
+                prefectures[key],
+                key=lambda s: (area_sort_key(s["area_code"]), s["code"]),
+            )
+            lines.append(bold(key[1] or "都道府県不明"))
+            lines.append("、".join(m["name"] for m in pref_members))
 
     return "\n".join(lines)
 
