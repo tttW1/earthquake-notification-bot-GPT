@@ -9,6 +9,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+import html
+
 from datetime import datetime, timedelta, timezone
 
 try:
@@ -282,6 +284,8 @@ def extract_earthquake_details(root):
         "max_intensity": max_intensity,
         "observation_stations": observation_stations,
         "observation_areas": observation_areas,
+        "max_lg_intensity": to_half_width(max_lg_intensity),
+        "lg_stations": lg_stations,
         "target_time": get_text(root, "Head", "TargetDateTime"),
         "max_intensity_station_count": max_intensity_station_count,
     }
@@ -584,9 +588,13 @@ def send_telegram(message):
         return False
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
+    text = html.escape(message, quote=False)
+    text = text.replace("\x02", "<b>").replace("\x03", "</b>")
+
     data = urllib.parse.urlencode({
         "chat_id": chat_id,
-        "text": message,
+        "text": text,
+        "parse_mode": "HTML",
     }).encode("utf-8")
 
     request = urllib.request.Request(
@@ -609,6 +617,10 @@ def send_telegram(message):
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
         print("Telegram送信エラー:", error)
         return False
+
+def bold(text):
+    return f"\x02{text}\x03"
+
 
 INTENSITY_ORDER = ("7", "6+", "6-", "5+", "5-", "4", "3", "2", "1")
 INTENSITY_LABELS = {"5-": "5弱", "5+": "5強", "6-": "6弱", "6+": "6強"}
@@ -661,7 +673,7 @@ def build_station_lines(stations):
                     member["city"] or member["name"]
                     for member in pref_members
                 ))
-            lines.append(key[1] or "都道府県不明")
+            lines.append(bold(key[1] or "都道府県不明"))
             lines.append("、".join(names))
 
     return lines
@@ -707,6 +719,62 @@ def build_shindo_sokuho_message(entry, detail):
 
     return "\n".join(lines)
 
+def build_long_period_message(entry, detail):
+    lines = ["【長周期地震動に関する観測情報】"]
+
+    origin_time = format_time(detail.get("origin_time", ""))
+    if origin_time:
+        lines.append(f"発生時刻：{origin_time}")
+
+    fields = (
+        ("震央地名", detail.get("epicenter", "")),
+        ("震源の深さ", detail.get("depth", "")),
+        ("マグニチュード", detail.get("magnitude", "")),
+        ("最大震度", format_intensity(detail.get("max_intensity", ""))),
+        ("最大長周期地震動階級", detail.get("max_lg_intensity", "")),
+    )
+    for label, value in fields:
+        if value:
+            lines.append(f"{label}：{to_half_width(value)}")
+
+    report_time = format_time(
+        detail.get("report_time") or entry.get("updated", ""),
+        include_seconds=True,
+    )
+    if report_time:
+        lines.append(f"発表時刻：{report_time}")
+
+    if entry.get("link"):
+        lines.append(f"詳細：{entry['link']}")
+    if not detail.get("success", False):
+        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
+
+    groups = {}
+    for station in detail.get("lg_stations", []):
+        groups.setdefault(station["lg_intensity"], []).append(station)
+
+    if groups:
+        lines.extend(["", "【観測点ごとの長周期地震動階級】"])
+
+    for level in sorted(groups, reverse=True):
+        members = groups[level]
+        label = "階級1未満" if level == "0" else f"階級{level}"
+        lines.append(f"{label}（{len(members)}地点）")
+
+        prefectures = {}
+        for member in members:
+            key = (member["pref_code"], member["pref"])
+            prefectures.setdefault(key, []).append(member)
+
+        for key in sorted(prefectures, key=lambda k: pref_sort_key(k[0])):
+            pref_members = sorted(
+                prefectures[key],
+                key=lambda s: (area_sort_key(s["area_code"]), s["code"]),
+            )
+            lines.append(bold(key[1] or "都道府県不明"))
+            lines.append("、".join(m["name"] for m in pref_members))
+
+    return "\n".join(lines)
 
 
 
