@@ -266,30 +266,51 @@ def extract_earthquake_details(root):
     max_lg_intensity = get_text(
         root, "Body", "Intensity", "Observation", "MaxLgInt"
     )
-    lg_areas = []
+    lg_stations = []
+    seen_lg_codes = set()
 
     if observation is not None:
         for pref in observation:
             if pref.tag.split("}")[-1] != "Pref":
                 continue
 
+            pref_name = get_text(pref, "Name")
+            pref_code = get_text(pref, "Code")
+
             for area_element in pref:
                 if area_element.tag.split("}")[-1] != "Area":
                     continue
 
-                area_name = get_text(area_element, "Name")
-                area_lg = to_half_width(
-                    get_text(area_element, "MaxLgInt")
-                )
+                area_code = get_text(area_element, "Code")
 
-                if not area_name or not area_lg:
-                    continue
+                for station in area_element:
+                    if station.tag.split("}")[-1] != "IntensityStation":
+                        continue
 
-                lg_areas.append({
-                    "name": area_name,
-                    "code": get_text(area_element, "Code"),
-                    "lg_intensity": area_lg,
-                })
+                    station_name = get_text(station, "Name")
+                    station_code = get_text(station, "Code")
+                    station_lg = to_half_width(
+                        get_text(station, "LgInt")
+                    )
+
+                    if not station_name or not station_lg:
+                        continue
+
+                    station_key = (
+                        station_code or f"{area_code}|{station_name}"
+                    )
+                    if station_key in seen_lg_codes:
+                        continue
+                    seen_lg_codes.add(station_key)
+
+                    lg_stations.append({
+                        "name": station_name,
+                        "code": station_code,
+                        "pref": pref_name,
+                        "pref_code": pref_code,
+                        "area_code": area_code,
+                        "lg_intensity": station_lg,
+                    })
 
 
     max_intensity_station_count = None
@@ -310,7 +331,7 @@ def extract_earthquake_details(root):
         "observation_stations": observation_stations,
         "observation_areas": observation_areas,
         "max_lg_intensity": to_half_width(max_lg_intensity),
-        "lg_areas": lg_areas,
+        "lg_stations": lg_stations,
         "target_time": get_text(root, "Head", "TargetDateTime"),
         "max_intensity_station_count": max_intensity_station_count,
     }
@@ -754,23 +775,6 @@ def build_long_period_message(entry, detail):
         if value:
             lines.append(f"{label}：{to_half_width(value)}")
 
-    groups = {}
-    for area in detail.get("lg_areas", []):
-        groups.setdefault(area["lg_intensity"], []).append(area)
-
-    for level in sorted(groups, reverse=True):
-        members = sorted(
-            groups[level],
-            key=lambda area: area_sort_key(area["code"]),
-        )
-        names = list(dict.fromkeys(area["name"] for area in members))
-        label = (
-            "長周期地震動階級1未満" if level == "0"
-            else f"長周期地震動階級{level}"
-        )
-        lines.append(label)
-        lines.append("、".join(names))
-
     report_time = format_time(
         detail.get("report_time") or entry.get("updated", ""),
         include_seconds=True,
@@ -782,6 +786,26 @@ def build_long_period_message(entry, detail):
         lines.append(f"詳細：{entry['link']}")
     if not detail.get("success", False):
         lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
+
+    groups = {}
+    for station in detail.get("lg_stations", []):
+        groups.setdefault(station["lg_intensity"], []).append(station)
+
+    if groups:
+        lines.extend(["", "【観測点ごとの長周期地震動階級】"])
+
+    for level in sorted(groups, reverse=True):
+        members = sorted(
+            groups[level],
+            key=lambda s: (
+                pref_sort_key(s["pref_code"]),
+                area_sort_key(s["area_code"]),
+                s["code"],
+            ),
+        )
+        label = "階級1未満" if level == "0" else f"階級{level}"
+        lines.append(f"{label}（{len(members)}地点）")
+        lines.append("、".join(m["name"] for m in members))
 
     return "\n".join(lines)
 
