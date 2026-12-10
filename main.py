@@ -265,54 +265,6 @@ def extract_earthquake_details(root):
                     "intensity": area_intensity,
                 })
 
-    max_lg_intensity = get_text(
-        root, "Body", "Intensity", "Observation", "MaxLgInt"
-    )
-    lg_stations = []
-    seen_lg_codes = set()
-
-    if observation is not None:
-        for pref in observation:
-            if pref.tag.split("}")[-1] != "Pref":
-                continue
-
-            pref_name = get_text(pref, "Name")
-            pref_code = get_text(pref, "Code")
-
-            for area_element in pref:
-                if area_element.tag.split("}")[-1] != "Area":
-                    continue
-
-                area_code = get_text(area_element, "Code")
-
-                for station in area_element:
-                    if station.tag.split("}")[-1] != "IntensityStation":
-                        continue
-
-                    station_name = get_text(station, "Name")
-                    station_code = get_text(station, "Code")
-                    station_lg = to_half_width(
-                        get_text(station, "LgInt")
-                    )
-
-                    if not station_name or not station_lg:
-                        continue
-
-                    station_key = (
-                        station_code or f"{area_code}|{station_name}"
-                    )
-                    if station_key in seen_lg_codes:
-                        continue
-                    seen_lg_codes.add(station_key)
-
-                    lg_stations.append({
-                        "name": station_name,
-                        "code": station_code,
-                        "pref": pref_name,
-                        "pref_code": pref_code,
-                        "area_code": area_code,
-                        "lg_intensity": station_lg,
-                    })
 
 
     max_intensity_station_count = None
@@ -829,9 +781,6 @@ def build_long_period_message(entry, detail):
 def build_message(entry, detail, category):
     if category == "震度速報":
         return build_shindo_sokuho_message(entry, detail)
-    if category == "長周期地震動に関する観測情報":
-        return build_long_period_message(entry, detail)
-
 
 
     lines = [f"【{category}】"]
