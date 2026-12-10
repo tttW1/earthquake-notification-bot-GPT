@@ -829,6 +829,8 @@ def build_long_period_message(entry, detail):
 def build_message(entry, detail, category):
     if category == "震度速報":
         return build_shindo_sokuho_message(entry, detail)
+    if category == "長周期地震動に関する観測情報":
+        return build_long_period_message(entry, detail)
 
 
     lines = [f"【{category}】"]
