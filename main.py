@@ -185,6 +185,21 @@ def extract_earthquake_details(root):
         elif "ごく浅い" in description:
             depth = "ごく浅い"
 
+    latitude = None
+    longitude = None
+    if coordinate is not None:
+        position = re.match(
+            r"\s*([+-][0-9]+(?:\.[0-9]+)?)([+-][0-9]+(?:\.[0-9]+)?)",
+            (coordinate.text or ""),
+        )
+        if position:
+            lat_value = float(position.group(1))
+            lon_value = float(position.group(2))
+            if abs(lat_value) <= 90 and abs(lon_value) <= 180:
+                latitude = lat_value
+                longitude = lon_value
+
+
     max_intensity = (
         to_half_width((intensity.text or "").strip())
         if intensity is not None else ""
@@ -332,6 +347,8 @@ def extract_earthquake_details(root):
         "origin_time": origin_time,
         "epicenter": to_half_width(epicenter),
         "depth": depth,
+        "latitude": latitude,
+        "longitude": longitude,
         "magnitude": to_half_width(magnitude),
         "max_intensity": max_intensity,
         "observation_stations": observation_stations,
@@ -681,6 +698,14 @@ INTENSITY_LABELS = {"5-": "5弱", "5+": "5強", "6-": "6弱", "6+": "6強"}
 def format_intensity(value):
     return INTENSITY_LABELS.get(value, value)
 
+def format_position(latitude, longitude):
+    if latitude is None or longitude is None:
+        return ""
+
+    ns = "北緯" if latitude >= 0 else "南緯"
+    ew = "東経" if longitude >= 0 else "西経"
+    return f"{ns}{abs(latitude):.1f}度 {ew}{abs(longitude):.1f}度"
+
 
 def intensity_rank(value):
     try:
@@ -780,6 +805,10 @@ def build_long_period_message(entry, detail):
 
     fields = (
         ("震央地名", detail.get("epicenter", "")),
+        (
+            "震央位置",
+            format_position(detail.get("latitude"), detail.get("longitude")),
+        ),
         ("震源の深さ", detail.get("depth", "")),
         ("マグニチュード", detail.get("magnitude", "")),
         ("最大震度", format_intensity(detail.get("max_intensity", ""))),
@@ -848,6 +877,10 @@ def build_message(entry, detail, category):
 
     fields = (
         ("震央地名", detail.get("epicenter", "")),
+        (
+            "震央位置",
+            format_position(detail.get("latitude"), detail.get("longitude")),
+        ),
         ("震源の深さ", detail.get("depth", "")),
         ("マグニチュード", detail.get("magnitude", "")),
         ("最大震度", format_intensity(detail.get("max_intensity", ""))),
