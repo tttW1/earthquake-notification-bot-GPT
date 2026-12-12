@@ -205,6 +205,22 @@ def extract_earthquake_details(root):
         if intensity is not None else ""
     )
 
+    count_items = []
+    count_element = find_element(root, "Body", "EarthquakeCount")
+    if count_element is not None:
+        for item in count_element:
+            if item.tag.split("}")[-1] != "Item":
+                continue
+            count_items.append({
+                "type": item.get("type", ""),
+                "start": get_text(item, "StartTime"),
+                "end": get_text(item, "EndTime"),
+                "number": get_text(item, "Number"),
+                "felt": get_text(item, "FeltNumber"),
+            })
+    next_advisory = get_text(root, "Body", "NextAdvisory")
+
+
     observation_stations = []
     seen_station_codes = set()
 
@@ -347,6 +363,8 @@ def extract_earthquake_details(root):
         "origin_time": origin_time,
         "epicenter": to_half_width(epicenter),
         "depth": depth,
+        "count_items": count_items,
+        "next_advisory": to_half_width(next_advisory),
         "latitude": latitude,
         "longitude": longitude,
         "magnitude": to_half_width(magnitude),
@@ -478,6 +496,13 @@ def classify_information(title):
 
     if "遠地地震に関する情報" in title or "遠地地震" in title:
         return "遠地地震に関する情報"
+
+    if "地震回数" in title:
+        return "地震回数に関する情報"
+
+    if "震源要素更新" in title:
+        return "顕著な地震の震源要素更新のお知らせ"
+
 
     return "その他の地震情報"
 
@@ -857,6 +882,67 @@ def build_long_period_message(entry, detail):
 
     return "\n".join(lines)
 
+def format_count_period(start, end):
+    start_dt = parse_datetime(start)
+    end_dt = parse_datetime(end)
+    if start_dt is None or end_dt is None:
+        return ""
+
+    start_text = f"{start_dt.month}月{start_dt.day}日 {start_dt:%H:%M}"
+    if start_dt.date() == end_dt.date():
+        end_text = f"{end_dt:%H:%M}"
+    else:
+        end_text = f"{end_dt.month}月{end_dt.day}日 {end_dt:%H:%M}"
+    return f"{start_text}～{end_text}"
+
+
+def format_count_numbers(number, felt):
+    parts = []
+    for label, value in (("全地震", number), ("有感", felt)):
+        try:
+            count = int(value)
+        except ValueError:
+            continue
+        if count >= 0:
+            parts.append(f"{label} {count}回")
+    return "　".join(parts)
+
+
+def build_earthquake_count_message(entry, detail):
+    lines = ["【地震回数に関する情報】"]
+
+    report_time = format_time(
+        detail.get("report_time") or entry.get("updated", ""),
+        include_seconds=True,
+    )
+    if report_time:
+        lines.append(f"発表時刻：{report_time}")
+
+    if entry.get("link"):
+        lines.append(f"詳細：{entry['link']}")
+    if not detail.get("success", False):
+        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
+
+    groups = {}
+    for item in detail.get("count_items", []):
+        period = format_count_period(item["start"], item["end"])
+        numbers = format_count_numbers(item["number"], item["felt"])
+        if not period or not numbers:
+            continue
+        groups.setdefault(
+            to_half_width(item["type"] or "地震回数"), []
+        ).append(f"{period}　{numbers}")
+
+    for item_type, rows in groups.items():
+        lines.append("")
+        lines.append(item_type)
+        lines.extend(rows)
+
+    if detail.get("next_advisory"):
+        lines.append("")
+        lines.append(detail["next_advisory"])
+
+    return "\n".join(lines)
 
 
 def build_message(entry, detail, category):
@@ -864,6 +950,8 @@ def build_message(entry, detail, category):
         return build_shindo_sokuho_message(entry, detail)
     if category == "長周期地震動に関する観測情報":
         return build_long_period_message(entry, detail)
+    if category == "地震回数に関する情報":
+        return build_earthquake_count_message(entry, detail)
 
 
     lines = [f"【{category}】"]
