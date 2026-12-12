@@ -160,6 +160,10 @@ def extract_earthquake_details(root):
     area = find_element(hypocenter, "Area")
 
     epicenter = get_text(area, "Name")
+    detailed_name = get_text(area, "DetailedName")
+    if detailed_name and detailed_name != epicenter:
+        epicenter = f"{epicenter}（{detailed_name}）"
+
 
     magnitude_element = find_element(earthquake, "Magnitude")
     magnitude = ""
