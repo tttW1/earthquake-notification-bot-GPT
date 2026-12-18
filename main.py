@@ -855,7 +855,6 @@ def build_shindo_sokuho_message(entry, detail):
 
     report_time = format_time(
         detail.get("report_time") or entry.get("updated", ""),
-        include_seconds=True,
     )
     if report_time:
         lines.append(f"発表時刻：{report_time}")
@@ -891,7 +890,6 @@ def build_long_period_message(entry, detail):
 
     report_time = format_time(
         detail.get("report_time") or entry.get("updated", ""),
-        include_seconds=True,
     )
     if report_time:
         lines.append(f"発表時刻：{report_time}")
@@ -959,7 +957,6 @@ def build_earthquake_count_message(entry, detail):
 
     report_time = format_time(
         detail.get("report_time") or entry.get("updated", ""),
-        include_seconds=True,
     )
     if report_time:
         lines.append(f"発表時刻：{report_time}")
@@ -1029,7 +1026,6 @@ def build_message(entry, detail, category):
     )
     report_time = format_time(
         report_time_source,
-        include_seconds=True,
     )
     if report_time:
         lines.append(f"発表時刻：{report_time}")
