@@ -20,6 +20,8 @@ except ImportError:
 
 
 FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/eqvol.xml"
+TELEGRAM_RETRIES = 3
+TELEGRAM_MAX_WAIT = 30
 TIMEOUT = 20
 SEEN_IDS_FILE = "seen_ids.json"
 TEST_XML_DIR = "test_data"
@@ -665,15 +667,41 @@ def split_message(message, limit=4000):
     return chunks or [message]
 
 
-def send_telegram(message):
-    chunks = split_message(message)
-    if len(chunks) > 1:
-        for index, chunk in enumerate(chunks):
-            if not send_telegram(chunk):
-                return False
-            if index < len(chunks) - 1:
-                time.sleep(1.1)
-        return True
+def post_telegram(request):
+    """戻り値は (成功したか, 再試行するか, 待機秒数)。"""
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        if result.get("ok"):
+            return True, False, 0
+
+        print("Telegram送信失敗:", result)
+        return False, False, 0
+
+    except urllib.error.HTTPError as error:
+        wait = 0
+        try:
+            body = json.loads(error.read().decode("utf-8"))
+            wait = int(body.get("parameters", {}).get("retry_after", 0))
+        except (ValueError, OSError, AttributeError):
+            pass
+
+        print(f"Telegram送信エラー: HTTP {error.code}")
+        # 429(送信過多)と5xx(Telegram側の障害)だけ再試行する。
+        return False, error.code == 429 or error.code >= 500, wait
+
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        print("Telegram送信エラー:", error)
+        return False, True, 0
+
+    except ValueError as error:
+        # 応答の解釈に失敗した場合は、送信済みの可能性があるため再試行しない。
+        print("Telegram応答の解析エラー:", error)
+        return False, False, 0
+
+
+def send_telegram_chunk(message):
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
 
@@ -697,20 +725,38 @@ def send_telegram(message):
         method="POST",
     )
 
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            result = json.loads(response.read().decode("utf-8"))
+    for attempt in range(1, TELEGRAM_RETRIES + 1):
+        ok, retry, wait = post_telegram(request)
 
-        if result.get("ok"):
+        if ok:
             print("Telegram送信成功")
             return True
 
-        print("Telegram送信失敗:", result)
-        return False
+        if not retry or attempt == TELEGRAM_RETRIES:
+            return False
 
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
-        print("Telegram送信エラー:", error)
-        return False
+        if wait > TELEGRAM_MAX_WAIT:
+            print(f"待機時間が長いため再試行を断念します({wait}秒)")
+            return False
+
+        delay = wait or 2 ** attempt
+        print(f"{delay}秒後に再試行します({attempt}/{TELEGRAM_RETRIES})")
+        time.sleep(delay)
+
+    return False
+
+
+def send_telegram(message):
+    chunks = split_message(message)
+
+    # 再試行は1通ずつ行う(分割送信の途中で失敗しても、送信済みの分は重複しない)。
+    for index, chunk in enumerate(chunks):
+        if not send_telegram_chunk(chunk):
+            return False
+        if index < len(chunks) - 1:
+            time.sleep(1.1)
+
+    return True
 
 def bold(text):
     return f"\x02{text}\x03"
