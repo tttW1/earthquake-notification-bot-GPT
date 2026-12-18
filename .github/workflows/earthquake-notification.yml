@@ -50,6 +50,7 @@ jobs:
           TEST_MODE: ${{ inputs.test_mode }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FORCE_BACKFILL: "true"
         run: python main.py
 
       # Python処理が途中で失敗しても、それまでに保存した履歴をコミットする
