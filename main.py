@@ -20,6 +20,10 @@ except ImportError:
 
 
 FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/eqvol.xml"
+LONG_FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/eqvol_l.xml"
+BACKFILL_HOURS = 24
+BACKFILL_MINUTE_LIMIT = 10
+MAX_HISTORY = 1000
 TELEGRAM_RETRIES = 3
 TELEGRAM_MAX_WAIT = 30
 TIMEOUT = 20
@@ -458,6 +462,49 @@ def parse_entries(xml_data):
         })
 
     return entries
+
+def should_backfill():
+    """長期フィードの確認は、毎時0～9分台の実行でのみ行う。"""
+    if os.getenv("FORCE_BACKFILL") == "true":
+        return True
+    return datetime.now(JST).minute < BACKFILL_MINUTE_LIMIT
+
+
+def add_backfill_entries(entries, include_all=False):
+    """高頻度フィードから漏れた直近の情報を、長期フィードから補う。"""
+    try:
+        long_entries = parse_entries(fetch_xml(LONG_FEED_URL))
+    except Exception as error:
+        print("長期フィード取得エラー（補完をスキップ）:", error)
+        return entries
+
+    if not include_all:
+        long_entries = filter_earthquakes(long_entries)
+
+    known = {get_entry_id(entry) for entry in entries}
+    known.update(
+        entry_id
+        for entry_id, record in load_seen_status().items()
+        if record.get("status") == "complete"
+    )
+    cutoff = datetime.now(JST) - timedelta(hours=BACKFILL_HOURS)
+
+    extra = []
+    for entry in long_entries:
+        entry_id = get_entry_id(entry)
+        if not entry_id or entry_id in known:
+            continue
+
+        updated = parse_datetime(entry.get("updated", ""))
+        if updated is None or updated < cutoff:
+            continue
+
+        known.add(entry_id)
+        extra.append(entry)
+
+    print("長期フィード候補件数:", len(long_entries))
+    print("取りこぼしの補完件数:", len(extra))
+    return entries + extra
 
 def get_entry_id(entry):
     """通知履歴にはXMLのURLを優先して使用する。"""
@@ -1131,8 +1178,8 @@ def process_entries(entries):
         else:
             seen_status[entry_id] = {"status": "incomplete"}
 
-        # 履歴は最新500件を保持する。
-        seen_status = dict(list(seen_status.items())[-500:])
+        # 履歴は最新1000件を保持する。
+        seen_status = dict(list(seen_status.items())[-MAX_HISTORY:])
 
         # 1件成功するごとに履歴ファイルへ保存する。
         if not save_seen_ids(seen_status):
@@ -1175,6 +1222,9 @@ def main():
         send_telegram(error_message)
         return 1
     entries = all_entries if args.all else filter_earthquakes(all_entries)
+    if should_backfill():
+        entries = add_backfill_entries(entries, args.all)
+
 
     print("フィード取得件数:", len(all_entries))
     print("地震情報候補件数:", len(entries))
