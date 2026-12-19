@@ -27,7 +27,7 @@ MAX_HISTORY = 1000
 TELEGRAM_RETRIES = 3
 TELEGRAM_MAX_WAIT = 30
 TIMEOUT = 20
-SEEN_IDS_FILE = "seen_ids.json"
+SEEN_IDS_FILE = os.getenv("SEEN_IDS_FILE", "seen_ids.json")
 TEST_XML_DIR = "test_data"
 JST = timezone(timedelta(hours=9))
 
