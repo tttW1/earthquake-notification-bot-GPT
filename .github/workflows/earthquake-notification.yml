@@ -7,6 +7,11 @@ on:
         description: "テスト通知のみ実行（フィード取得・履歴更新なし）"
         type: boolean
         default: false
+      message_id:
+        description: "Telegramコマンドのメッセージ番号（/ranから起動した場合のみ。手動では空欄）"
+        type: string
+        required: false
+        default: ""
   schedule:
     - cron: "*/5 * * * *"
 
@@ -24,6 +29,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Reaction (running)
+        if: ${{ inputs.message_id != '' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MESSAGE_ID: ${{ inputs.message_id }}
+          REACTION: "✍"
+        run: |
+          [[ "$MESSAGE_ID" =~ ^[0-9]+$ ]] || exit 0
+          curl --silent --show-error --max-time 20 \
+            --request POST \
+            --header "Content-Type: application/json" \
+            --data "{\"chat_id\":\"${TELEGRAM_CHAT_ID}\",\"message_id\":${MESSAGE_ID},\"reaction\":[{\"type\":\"emoji\",\"emoji\":\"${REACTION}\"}]}" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setMessageReaction" > /dev/null || true
+
       - name: Get source code
         id: get_source
         uses: actions/checkout@v4
@@ -88,3 +108,18 @@ jobs:
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
             --data-urlencode "text=${MESSAGE}" \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage"
+
+      - name: Reaction (result)
+        if: ${{ always() && inputs.message_id != '' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MESSAGE_ID: ${{ inputs.message_id }}
+          REACTION: ${{ job.status == 'success' && '👌' || '😢' }}
+        run: |
+          [[ "$MESSAGE_ID" =~ ^[0-9]+$ ]] || exit 0
+          curl --silent --show-error --max-time 20 \
+            --request POST \
+            --header "Content-Type: application/json" \
+            --data "{\"chat_id\":\"${TELEGRAM_CHAT_ID}\",\"message_id\":${MESSAGE_ID},\"reaction\":[{\"type\":\"emoji\",\"emoji\":\"${REACTION}\"}]}" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setMessageReaction" > /dev/null || true
