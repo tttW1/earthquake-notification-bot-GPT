@@ -3,7 +3,7 @@
 // 必要なSecrets(Cloudflareのダッシュボードで「シークレット」として登録する):
 //   TELEGRAM_BOT_TOKEN      ボットのトークン
 //   TELEGRAM_CHAT_ID        コマンドを受け付けるチャットID(自分のチャットのみ)
-//   TELEGRAM_WEBHOOK_SECRET Webhook設定時に指定した秘密のトークン
+//   TELEGRAM_WEBHOOK_SECRET Webhook設定時に指定した長い秘密のトークン
 //   GH_TOKEN                GitHubのトークン(このリポジトリのActionsの実行権限のみ)
 //   GH_REPO                 リポジトリ名(例: owner/repo)
 //   GH_REF                  ワークフローを実行するブランチ(例: main)
