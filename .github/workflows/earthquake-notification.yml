@@ -15,7 +15,7 @@ on:
   schedule:
     - cron: "*/5 * * * *"
 
-# seen_ids.jsonをリポジトリへコミットするために必要
+# 通知履歴ファイルをリポジトリへコミットするために必要
 permissions:
   contents: write
 
@@ -27,6 +27,11 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
+
+    # mainは本番用の履歴、それ以外のブランチ(テスト)は別ファイルの履歴を使う。
+    # こうすると、テストブランチとmainで履歴ファイルが衝突しない。
+    env:
+      SEEN_IDS_FILE: ${{ github.ref_name == 'main' && 'seen_ids.json' || 'seen_ids_test.json' }}
 
     steps:
       - name: Reaction (running)
@@ -61,8 +66,12 @@ jobs:
       - name: Initialize notification history
         id: initialize_history
         run: |
-          if [ ! -f seen_ids.json ]; then
-            printf '[]\n' > seen_ids.json
+          if [ ! -f "$SEEN_IDS_FILE" ]; then
+            if [ -f seen_ids.json ]; then
+              cp seen_ids.json "$SEEN_IDS_FILE"
+            else
+              printf '[]\n' > "$SEEN_IDS_FILE"
+            fi
           fi
 
       - name: Run earthquake information program
@@ -80,7 +89,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add seen_ids.json
+          git add "$SEEN_IDS_FILE"
 
           if git diff --cached --quiet; then
             echo "通知履歴に変更はありません"
