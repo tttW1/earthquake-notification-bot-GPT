@@ -43,6 +43,7 @@ export default {
 
     // 自分のチャット以外からのコマンドには反応しない。
     if (String(message.chat?.id) !== String(env.TELEGRAM_CHAT_ID)) {
+      console.log("チャットIDが一致しないため無視:", message.chat?.id);
       return new Response("ok");
     }
 
