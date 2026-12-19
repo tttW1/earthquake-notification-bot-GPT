@@ -38,6 +38,9 @@
   "https://www.data.jma.go.jp/developer/xml/data/20261218133718_0_VXSE53_010000.xml": {
     "status": "complete"
   },
+  "https://www.data.jma.go.jp/developer/xml/data/20261218034301_0_VXSE53_270000.xml": {
+    "status": "complete"
+  },
   "https://www.data.jma.go.jp/developer/xml/data/20261218151537_0_VXSE61_010000.xml": {
     "status": "complete"
   },
@@ -60,21 +63,6 @@
     "status": "complete"
   },
   "https://www.data.jma.go.jp/developer/xml/data/20261218233006_0_VXSE53_010000.xml": {
-    "status": "complete"
-  },
-  "https://www.data.jma.go.jp/developer/xml/data/20261219021750_0_VXSE51_010000.xml": {
-    "status": "complete"
-  },
-  "https://www.data.jma.go.jp/developer/xml/data/20261219021843_0_VXSE52_010000.xml": {
-    "status": "complete"
-  },
-  "https://www.data.jma.go.jp/developer/xml/data/20261219021953_0_VXSE53_010000.xml": {
-    "status": "complete"
-  },
-  "https://www.data.jma.go.jp/developer/xml/data/20261219031555_0_VXSE53_010000.xml": {
-    "status": "complete"
-  },
-  "https://www.data.jma.go.jp/developer/xml/data/20261219034616_0_VXSE53_010000.xml": {
     "status": "complete"
   }
 }
