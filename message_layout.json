@@ -1,0 +1,31 @@
+{
+  "labels": {
+    "epicenter": "震央地名",
+    "max_intensity": "最大震度",
+    "max_lg_intensity": "最大長周期地震動階級",
+    "magnitude": "マグニチュード",
+    "origin_time": "発生時刻",
+    "position": "震央位置",
+    "depth": "震源の深さ",
+    "target_time": "観測時刻",
+    "report_time": "発表時刻",
+    "link": "詳細"
+  },
+  "layouts": {
+    "標準": [
+      "epicenter", "max_intensity", "magnitude", "origin_time",
+      "position", "depth", "report_time", "link", "warning", "stations"
+    ],
+    "震度速報": [
+      "target_time", "areas", "report_time", "link", "warning"
+    ],
+    "長周期地震動に関する観測情報": [
+      "epicenter", "max_intensity", "max_lg_intensity", "magnitude",
+      "origin_time", "position", "depth", "report_time", "link",
+      "warning", "lg_stations"
+    ],
+    "地震回数に関する情報": [
+      "report_time", "link", "warning", "count_items", "next_advisory"
+    ]
+  }
+}
