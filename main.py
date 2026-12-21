@@ -942,24 +942,31 @@ DEFAULT_LAYOUTS = {
     ],
 }
 
+DEFAULT_SETTINGS = {
+    "bold_min": 5.0,
+    "alert_min": 6.0,
+    "alert_mark": "🔴",
+}
+
 
 def load_message_layout():
     """項目順ファイルを読む。失敗時は標準の並びで通知を続ける。"""
     layouts = {name: list(keys) for name, keys in DEFAULT_LAYOUTS.items()}
     labels = dict(DEFAULT_LABELS)
+    settings = dict(DEFAULT_SETTINGS)
 
     try:
         with open(LAYOUT_FILE, "r", encoding="utf-8") as file:
             data = json.load(file)
     except FileNotFoundError:
-        return layouts, labels
+        return layouts, labels, settings
     except (json.JSONDecodeError, OSError) as error:
         print("項目順ファイルの読み込みに失敗。標準の並びを使います:", error)
-        return layouts, labels
+        return layouts, labels, settings
 
     if not isinstance(data, dict):
         print("項目順ファイルの形式が不正です。標準の並びを使います。")
-        return layouts, labels
+        return layouts, labels, settings
 
     file_labels = data.get("labels")
     if isinstance(file_labels, dict):
@@ -978,8 +985,29 @@ def load_message_layout():
                 layouts[name] = keys
             else:
                 print("項目順ファイルの形式が不正なため無視します:", name)
+    emphasis = data.get("magnitude_emphasis")
+    if isinstance(emphasis, dict):
+        for key in ("bold_min", "alert_min"):
+            value = emphasis.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                settings[key] = float(value)
+        if isinstance(emphasis.get("alert_mark"), str):
+            settings["alert_mark"] = emphasis["alert_mark"]
 
-    return layouts, labels
+    return layouts, labels, settings
+
+def emphasize_magnitude(text, settings):
+    """M値に応じて太字、さらに大きい場合は太字＋印にする。"""
+    match = re.search(r"M\s*(\d+(?:\.\d+)?)", text)
+    if not match:
+        return text  # 「M不明」などは装飾しない
+
+    value = float(match.group(1))
+    if value >= settings["alert_min"]:
+        return bold(f"{settings['alert_mark']}{text}")
+    if value >= settings["bold_min"]:
+        return bold(text)
+    return text
 
 
 def render_link(entry, detail, labels):
@@ -1107,7 +1135,7 @@ BLOCK_RENDERERS = {
 
 
 def build_message(entry, detail, category):
-    layouts, labels = load_message_layout()
+    layouts, labels, settings = load_message_layout()
     layout = layouts.get(category) or layouts["標準"]
 
     lines = [f"【{category}】"]
@@ -1115,8 +1143,12 @@ def build_message(entry, detail, category):
         if key in SIMPLE_FIELDS:
             value = SIMPLE_FIELDS[key](entry, detail)
             if value:
+                text = to_half_width(value)
+                if key == "magnitude":
+                    text = emphasize_magnitude(text, settings)
                 label = labels.get(key, key)
-                lines.append(f"{label}：{to_half_width(value)}")
+                lines.append(f"{label}：{text}")
+
         elif key in BLOCK_RENDERERS:
             lines.extend(BLOCK_RENDERERS[key](entry, detail, labels))
         else:
