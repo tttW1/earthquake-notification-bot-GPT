@@ -879,100 +879,6 @@ def area_sort_key(area_code):
     except (TypeError, ValueError):
         return (1, 0)
 
-
-def build_shindo_sokuho_message(entry, detail):
-    lines = ["【震度速報】"]
-
-    target_time = format_time(detail.get("target_time", ""))
-    if target_time:
-        lines.append(f"観測時刻：{target_time}")
-
-    groups = {}
-    for area in detail.get("observation_areas", []):
-        groups.setdefault(area["intensity"], []).append(area)
-
-    for intensity in sorted(groups, key=intensity_rank):
-        members = sorted(
-            groups[intensity],
-            key=lambda area: area_sort_key(area["code"]),
-        )
-        names = list(dict.fromkeys(area["name"] for area in members))
-        lines.append(f"震度{format_intensity(intensity)}")
-        lines.append("、".join(names))
-
-    report_time = format_time(
-        detail.get("report_time") or entry.get("updated", ""),
-    )
-    if report_time:
-        lines.append(f"発表時刻：{report_time}")
-
-    if entry.get("link"):
-        lines.append(f"詳細：{entry['link']}")
-    if not detail.get("success", False):
-        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
-
-    return "\n".join(lines)
-
-def build_long_period_message(entry, detail):
-    lines = ["【長周期地震動に関する観測情報】"]
-
-    origin_time = format_time(detail.get("origin_time", ""))
-    if origin_time:
-        lines.append(f"発生時刻：{origin_time}")
-
-    fields = (
-        ("震央地名", detail.get("epicenter", "")),
-        (
-            "震央位置",
-            format_position(detail.get("latitude"), detail.get("longitude")),
-        ),
-        ("震源の深さ", detail.get("depth", "")),
-        ("マグニチュード", detail.get("magnitude", "")),
-        ("最大震度", format_intensity(detail.get("max_intensity", ""))),
-        ("最大長周期地震動階級", detail.get("max_lg_intensity", "")),
-    )
-    for label, value in fields:
-        if value:
-            lines.append(f"{label}：{to_half_width(value)}")
-
-    report_time = format_time(
-        detail.get("report_time") or entry.get("updated", ""),
-    )
-    if report_time:
-        lines.append(f"発表時刻：{report_time}")
-
-    if entry.get("link"):
-        lines.append(f"詳細：{entry['link']}")
-    if not detail.get("success", False):
-        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
-
-    groups = {}
-    for station in detail.get("lg_stations", []):
-        groups.setdefault(station["lg_intensity"], []).append(station)
-
-    if groups:
-        lines.extend(["", "【観測点ごとの長周期地震動階級】"])
-
-    for level in sorted(groups, reverse=True):
-        members = groups[level]
-        label = "階級1未満" if level == "0" else f"階級{level}"
-        lines.append(f"{label}（{len(members)}地点）")
-
-        prefectures = {}
-        for member in members:
-            key = (member["pref_code"], member["pref"])
-            prefectures.setdefault(key, []).append(member)
-
-        for key in sorted(prefectures, key=lambda k: pref_sort_key(k[0])):
-            pref_members = sorted(
-                prefectures[key],
-                key=lambda s: (area_sort_key(s["area_code"]), s["code"]),
-            )
-            lines.append(bold(key[1] or "都道府県不明"))
-            lines.append("、".join(m["name"] for m in pref_members))
-
-    return "\n".join(lines)
-
 def format_count_period(start, end):
     start_dt = parse_datetime(start)
     end_dt = parse_datetime(end)
@@ -998,21 +904,147 @@ def format_count_numbers(number, felt):
             parts.append(f"{label} {count}回")
     return "　".join(parts)
 
+LAYOUT_FILE = os.getenv(
+    "MESSAGE_LAYOUT_FILE",
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "message_layout.json"
+    ),
+)
 
-def build_earthquake_count_message(entry, detail):
-    lines = ["【地震回数に関する情報】"]
+DEFAULT_LABELS = {
+    "epicenter": "震央地名",
+    "max_intensity": "最大震度",
+    "max_lg_intensity": "最大長周期地震動階級",
+    "magnitude": "マグニチュード",
+    "origin_time": "発生時刻",
+    "position": "震央位置",
+    "depth": "震源の深さ",
+    "target_time": "観測時刻",
+    "report_time": "発表時刻",
+    "link": "詳細",
+}
 
-    report_time = format_time(
-        detail.get("report_time") or entry.get("updated", ""),
-    )
-    if report_time:
-        lines.append(f"発表時刻：{report_time}")
+DEFAULT_LAYOUTS = {
+    "標準": [
+        "epicenter", "max_intensity", "magnitude", "origin_time",
+        "position", "depth", "report_time", "link", "warning", "stations",
+    ],
+    "震度速報": [
+        "target_time", "areas", "report_time", "link", "warning",
+    ],
+    "長周期地震動に関する観測情報": [
+        "epicenter", "max_intensity", "max_lg_intensity", "magnitude",
+        "origin_time", "position", "depth", "report_time", "link",
+        "warning", "lg_stations",
+    ],
+    "地震回数に関する情報": [
+        "report_time", "link", "warning", "count_items", "next_advisory",
+    ],
+}
 
-    if entry.get("link"):
-        lines.append(f"詳細：{entry['link']}")
-    if not detail.get("success", False):
-        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
 
+def load_message_layout():
+    """項目順ファイルを読む。失敗時は標準の並びで通知を続ける。"""
+    layouts = {name: list(keys) for name, keys in DEFAULT_LAYOUTS.items()}
+    labels = dict(DEFAULT_LABELS)
+
+    try:
+        with open(LAYOUT_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        return layouts, labels
+    except (json.JSONDecodeError, OSError) as error:
+        print("項目順ファイルの読み込みに失敗。標準の並びを使います:", error)
+        return layouts, labels
+
+    if not isinstance(data, dict):
+        print("項目順ファイルの形式が不正です。標準の並びを使います。")
+        return layouts, labels
+
+    file_labels = data.get("labels")
+    if isinstance(file_labels, dict):
+        for key, text in file_labels.items():
+            if isinstance(key, str) and isinstance(text, str):
+                labels[key] = text
+
+    file_layouts = data.get("layouts")
+    if isinstance(file_layouts, dict):
+        for name, keys in file_layouts.items():
+            if (
+                isinstance(name, str)
+                and isinstance(keys, list)
+                and all(isinstance(key, str) for key in keys)
+            ):
+                layouts[name] = keys
+            else:
+                print("項目順ファイルの形式が不正なため無視します:", name)
+
+    return layouts, labels
+
+
+def render_link(entry, detail, labels):
+    if not entry.get("link"):
+        return []
+    return [f"{labels.get('link', '詳細')}：{entry['link']}"]
+
+
+def render_warning(entry, detail, labels):
+    if detail.get("success", False):
+        return []
+    return ["※詳細情報の取得に失敗したため、一部情報が未取得です"]
+
+
+def render_stations(entry, detail, labels):
+    return build_station_lines(detail.get("observation_stations", []))
+
+
+def render_areas(entry, detail, labels):
+    groups = {}
+    for area in detail.get("observation_areas", []):
+        groups.setdefault(area["intensity"], []).append(area)
+
+    lines = []
+    for intensity in sorted(groups, key=intensity_rank):
+        members = sorted(
+            groups[intensity],
+            key=lambda area: area_sort_key(area["code"]),
+        )
+        names = list(dict.fromkeys(area["name"] for area in members))
+        lines.append(f"震度{format_intensity(intensity)}")
+        lines.append("、".join(names))
+    return lines
+
+
+def render_lg_stations(entry, detail, labels):
+    groups = {}
+    for station in detail.get("lg_stations", []):
+        groups.setdefault(station["lg_intensity"], []).append(station)
+
+    if not groups:
+        return []
+
+    lines = ["", "【観測点ごとの長周期地震動階級】"]
+    for level in sorted(groups, reverse=True):
+        members = groups[level]
+        name = "階級1未満" if level == "0" else f"階級{level}"
+        lines.append(f"{name}（{len(members)}地点）")
+
+        prefectures = {}
+        for member in members:
+            key = (member["pref_code"], member["pref"])
+            prefectures.setdefault(key, []).append(member)
+
+        for key in sorted(prefectures, key=lambda k: pref_sort_key(k[0])):
+            pref_members = sorted(
+                prefectures[key],
+                key=lambda s: (area_sort_key(s["area_code"]), s["code"]),
+            )
+            lines.append(bold(key[1] or "都道府県不明"))
+            lines.append("、".join(m["name"] for m in pref_members))
+    return lines
+
+
+def render_count_items(entry, detail, labels):
     groups = {}
     for item in detail.get("count_items", []):
         period = format_count_period(item["start"], item["end"])
@@ -1023,68 +1055,72 @@ def build_earthquake_count_message(entry, detail):
             to_half_width(item["type"] or "地震回数"), []
         ).append(f"{period}　{numbers}")
 
+    lines = []
     for item_type, rows in groups.items():
         lines.append("")
         lines.append(item_type)
         lines.extend(rows)
+    return lines
 
-    if detail.get("next_advisory"):
-        lines.append("")
-        lines.append(detail["next_advisory"])
 
-    return "\n".join(lines)
+def render_next_advisory(entry, detail, labels):
+    if not detail.get("next_advisory"):
+        return []
+    return ["", detail["next_advisory"]]
+
+
+# 「ラベル：値」の1行で出す項目。値が空なら行ごと出さない。
+SIMPLE_FIELDS = {
+    "epicenter": lambda entry, detail: detail.get("epicenter", ""),
+    "max_intensity": lambda entry, detail: format_intensity(
+        detail.get("max_intensity", "")
+    ),
+    "max_lg_intensity": lambda entry, detail: detail.get(
+        "max_lg_intensity", ""
+    ),
+    "magnitude": lambda entry, detail: detail.get("magnitude", ""),
+    "origin_time": lambda entry, detail: format_time(
+        detail.get("origin_time", "")
+    ),
+    "position": lambda entry, detail: format_position(
+        detail.get("latitude"), detail.get("longitude")
+    ),
+    "depth": lambda entry, detail: detail.get("depth", ""),
+    "target_time": lambda entry, detail: format_time(
+        detail.get("target_time", "")
+    ),
+    "report_time": lambda entry, detail: format_time(
+        detail.get("report_time") or entry.get("updated", "")
+    ),
+}
+
+# 複数行や特別な書式で出す項目。
+BLOCK_RENDERERS = {
+    "link": render_link,
+    "warning": render_warning,
+    "stations": render_stations,
+    "areas": render_areas,
+    "lg_stations": render_lg_stations,
+    "count_items": render_count_items,
+    "next_advisory": render_next_advisory,
+}
 
 
 def build_message(entry, detail, category):
-    if category == "震度速報":
-        return build_shindo_sokuho_message(entry, detail)
-    if category == "長周期地震動に関する観測情報":
-        return build_long_period_message(entry, detail)
-    if category == "地震回数に関する情報":
-        return build_earthquake_count_message(entry, detail)
-
+    layouts, labels = load_message_layout()
+    layout = layouts.get(category) or layouts["標準"]
 
     lines = [f"【{category}】"]
-
-    origin_time = format_time(
-        detail.get("origin_time", ""),
-        include_seconds=False,
-    )
-    if origin_time:
-        lines.append(f"発生時刻：{origin_time}")
-
-    fields = (
-        ("震央地名", detail.get("epicenter", "")),
-        (
-            "震央位置",
-            format_position(detail.get("latitude"), detail.get("longitude")),
-        ),
-        ("震源の深さ", detail.get("depth", "")),
-        ("マグニチュード", detail.get("magnitude", "")),
-        ("最大震度", format_intensity(detail.get("max_intensity", ""))),
-    )
-
-    for label, value in fields:
-        if value:
-            lines.append(f"{label}：{to_half_width(value)}")
-
-    report_time_source = (
-        detail.get("report_time") or entry.get("updated", "")
-    )
-    report_time = format_time(
-        report_time_source,
-    )
-    if report_time:
-        lines.append(f"発表時刻：{report_time}")
-
-    if entry.get("link"):
-        lines.append(f"詳細：{entry['link']}")
-    if not detail.get("success", False):
-        lines.append("※詳細情報の取得に失敗したため、一部情報が未取得です")
-
-    lines.extend(
-        build_station_lines(detail.get("observation_stations", []))
-    )
+    for key in layout:
+        if key in SIMPLE_FIELDS:
+            value = SIMPLE_FIELDS[key](entry, detail)
+            if value:
+                label = labels.get(key, key)
+                lines.append(f"{label}：{to_half_width(value)}")
+        elif key in BLOCK_RENDERERS:
+            lines.extend(BLOCK_RENDERERS[key](entry, detail, labels))
+        else:
+            print("項目順ファイルに未知の項目があります(無視):", key)
 
     return "\n".join(lines)
 
