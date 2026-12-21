@@ -1,4 +1,9 @@
 {
+  "magnitude_emphasis": {
+    "bold_min": 5.0,
+    "alert_min": 6.0,
+    "alert_mark": "🔴"
+  },
   "labels": {
     "origin_time": "発生時刻",
     "epicenter": "震央地名",
