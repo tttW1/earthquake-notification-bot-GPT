@@ -1025,6 +1025,20 @@ def render_warning(entry, detail, labels):
 def render_stations(entry, detail, labels):
     return build_station_lines(detail.get("observation_stations", []))
 
+AREA_PREFECTURE_PATTERN = re.compile(
+    r"^(東京|京都|大阪|[^\s都道府県]{2,3})([都府県])"
+)
+
+
+def shorten_area_name(name):
+    """細分区域名の頭の「県・府・都」を省く。
+
+    北海道や、県名が付かない地名はそのまま返す。
+    """
+    return AREA_PREFECTURE_PATTERN.sub(
+        r"\1", to_half_width(name), count=1
+    )
+
 
 def render_areas(entry, detail, labels):
     groups = {}
@@ -1037,7 +1051,9 @@ def render_areas(entry, detail, labels):
             groups[intensity],
             key=lambda area: area_sort_key(area["code"]),
         )
-        names = list(dict.fromkeys(area["name"] for area in members))
+        names = list(dict.fromkeys(
+            shorten_area_name(area["name"]) for area in members
+        ))
         lines.append(f"震度{format_intensity(intensity)}")
         lines.append("、".join(names))
     return lines
