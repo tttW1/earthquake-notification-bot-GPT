@@ -117,30 +117,22 @@ async function buildStatus(env) {
   const lines = ["【ボットの状況】"];
 
   try {
-    const response = await fetch(
-      `https://api.github.com/repos/${env.GH_REPO}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=10`,
-      { headers: githubHeaders(env) },
-    );
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const runs = (await response.json()).workflow_runs || [];
+    const [recent, scheduled, manual] = await Promise.all([
+      fetchRuns(env, "per_page=10"),
+      fetchRuns(env, "event=schedule&status=completed&per_page=1"),
+      fetchRuns(env, "event=workflow_dispatch&status=completed&per_page=1"),
+    ]);
 
-    const last =
-      runs.find((run) => run.event === "schedule" && run.status === "completed") ||
-      runs.find((run) => run.status === "completed");
-    const running = runs.some((run) => run.status !== "completed");
+    lines.push(runLine("最終の定期実行", scheduled[0]));
+    lines.push(runLine("最終の手動実行", manual[0]));
 
-    if (last) {
-      lines.push(`最終の定期実行：${formatJst(last.created_at)}（${conclusionText(last.conclusion)}）`);
-    } else {
-      lines.push("最終の定期実行：記録なし");
-    }
+    const running = recent.some((run) => run.status !== "completed");
     lines.push(`実行状態：${running ? "実行中" : "待機中"}`);
   } catch (error) {
     console.log("実行履歴の取得エラー:", error.message);
     lines.push("実行履歴：取得できませんでした");
   }
+
 
   try {
     const response = await fetch(
@@ -158,6 +150,24 @@ async function buildStatus(env) {
   }
 
   return lines.join("\n");
+}
+
+async function fetchRuns(env, query) {
+  const response = await fetch(
+    `https://api.github.com/repos/${env.GH_REPO}/actions/workflows/${WORKFLOW_FILE}/runs?${query}`,
+    { headers: githubHeaders(env) },
+  );
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return (await response.json()).workflow_runs || [];
+}
+
+function runLine(label, run) {
+  if (!run) {
+    return `${label}：記録なし`;
+  }
+  return `${label}：${formatJst(run.created_at)}（${conclusionText(run.conclusion)}）`;
 }
 
 function conclusionText(conclusion) {
