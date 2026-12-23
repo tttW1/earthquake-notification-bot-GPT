@@ -4,6 +4,12 @@
     "alert_min": 6.0,
     "alert_mark": "🔴"
   },
+  "usgs": {
+    "enabled": true,
+    "min_magnitude": 6.0,
+    "max_age_hours": 3
+  },
+  
   "labels": {
     "origin_time": "発生時刻",
     "epicenter": "震央地名",
@@ -31,6 +37,10 @@
     ],
     "地震回数に関する情報": [
       "report_time", "link", "warning", "count_items", "next_advisory"
+    ],
+    "海外の地震（USGS）": [
+      "epicenter", "magnitude", "origin_time", "position", "depth",
+      "source_note", "link"
     ]
   }
 }
