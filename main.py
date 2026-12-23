@@ -940,13 +940,22 @@ DEFAULT_LAYOUTS = {
     "地震回数に関する情報": [
         "report_time", "link", "warning", "count_items", "next_advisory",
     ],
+    "海外の地震（USGS）": [
+        "epicenter", "magnitude", "origin_time", "position", "depth",
+        "source_note", "link",
+    ],
 }
+
 
 DEFAULT_SETTINGS = {
     "bold_min": 5.0,
     "alert_min": 6.0,
     "alert_mark": "🔴",
+    "usgs_enabled": True,
+    "usgs_min_magnitude": 6.0,
+    "usgs_max_age_hours": 3.0,
 }
+
 
 
 def load_message_layout():
@@ -993,6 +1002,17 @@ def load_message_layout():
                 settings[key] = float(value)
         if isinstance(emphasis.get("alert_mark"), str):
             settings["alert_mark"] = emphasis["alert_mark"]
+    usgs = data.get("usgs")
+    if isinstance(usgs, dict):
+        if isinstance(usgs.get("enabled"), bool):
+            settings["usgs_enabled"] = usgs["enabled"]
+        for key, name in (
+            ("min_magnitude", "usgs_min_magnitude"),
+            ("max_age_hours", "usgs_max_age_hours"),
+        ):
+            value = usgs.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                settings[name] = float(value)
 
     return layouts, labels, settings
 
@@ -1009,6 +1029,10 @@ def emphasize_magnitude(text, settings):
         return bold(text)
     return text
 
+def render_source_note(entry, detail, labels):
+    if detail.get("source") != "USGS":
+        return []
+    return ["※米国地質調査所（USGS）の速報値です。気象庁の発表ではありません。"]
 
 def render_link(entry, detail, labels):
     if not entry.get("link"):
@@ -1147,6 +1171,7 @@ BLOCK_RENDERERS = {
     "lg_stations": render_lg_stations,
     "count_items": render_count_items,
     "next_advisory": render_next_advisory,
+    "source_note": render_source_note,
 }
 
 
@@ -1172,6 +1197,156 @@ def build_message(entry, detail, category):
 
     return "\n".join(lines)
 
+USGS_FEED_URL = (
+    "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/"
+    "4.5_day.geojson"
+)
+USGS_CATEGORY = "海外の地震（USGS）"
+USGS_EXCLUDE_WORDS = ("japan",)  # 国内は気象庁の情報があるので除外
+
+COUNTRY_NAMES_JA = {
+    "American Samoa": "米領サモア", "Afghanistan": "アフガニスタン",
+    "Alaska": "アラスカ", "Algeria": "アルジェリア",
+    "Argentina": "アルゼンチン", "Australia": "オーストラリア",
+    "Bolivia": "ボリビア", "California": "カリフォルニア",
+    "Chile": "チリ", "China": "中国", "Colombia": "コロンビア",
+    "Costa Rica": "コスタリカ", "Cuba": "キューバ",
+    "Dominican Republic": "ドミニカ共和国", "Ecuador": "エクアドル",
+    "El Salvador": "エルサルバドル", "Fiji": "フィジー",
+    "Greece": "ギリシャ", "Guam": "グアム", "Guatemala": "グアテマラ",
+    "Haiti": "ハイチ", "Hawaii": "ハワイ", "Honduras": "ホンジュラス",
+    "India": "インド", "Indonesia": "インドネシア", "Iran": "イラン",
+    "Italy": "イタリア", "Kazakhstan": "カザフスタン",
+    "Kyrgyzstan": "キルギス", "Mexico": "メキシコ",
+    "Mongolia": "モンゴル", "Morocco": "モロッコ", "Myanmar": "ミャンマー",
+    "Nepal": "ネパール", "New Caledonia": "ニューカレドニア",
+    "New Zealand": "ニュージーランド", "Nicaragua": "ニカラグア",
+    "Northern Mariana Islands": "北マリアナ諸島", "Pakistan": "パキスタン",
+    "Panama": "パナマ", "Papua New Guinea": "パプアニューギニア",
+    "Peru": "ペルー", "Philippines": "フィリピン",
+    "Puerto Rico": "プエルトリコ", "Russia": "ロシア", "Samoa": "サモア",
+    "Solomon Islands": "ソロモン諸島", "South Korea": "韓国",
+    "Taiwan": "台湾", "Tajikistan": "タジキスタン", "Tonga": "トンガ",
+    "Turkey": "トルコ", "Türkiye": "トルコ", "Vanuatu": "バヌアツ",
+    "Venezuela": "ベネズエラ",
+}
+_COUNTRY_PATTERNS = [
+    (re.compile(rf"\b{re.escape(name)}\b"), ja)
+    for name, ja in sorted(
+        COUNTRY_NAMES_JA.items(), key=lambda item: -len(item[0])
+    )
+]
+
+
+def describe_usgs_place(place):
+    """英語の地名に、分かる場合は日本語の国名・地域名を添える。"""
+    for pattern, ja in _COUNTRY_PATTERNS:
+        if pattern.search(place):
+            return f"{place}（{ja}）"
+    return place
+
+
+def fetch_usgs_events(settings):
+    data = json.loads(fetch_xml(USGS_FEED_URL).decode("utf-8"))
+    cutoff = datetime.now(JST) - timedelta(
+        hours=settings["usgs_max_age_hours"]
+    )
+
+    events = []
+    for feature in data.get("features", []):
+        props = feature.get("properties") or {}
+        coords = (feature.get("geometry") or {}).get("coordinates") or []
+        event_id = feature.get("id")
+        mag = props.get("mag")
+        time_ms = props.get("time")
+        place = props.get("place") or ""
+
+        if not event_id or len(coords) < 2:
+            continue
+        if not isinstance(mag, (int, float)):
+            continue
+        if not isinstance(time_ms, (int, float)):
+            continue
+        if props.get("type", "earthquake") != "earthquake":
+            continue
+        if mag < settings["usgs_min_magnitude"]:
+            continue
+        if any(word in place.lower() for word in USGS_EXCLUDE_WORDS):
+            continue
+
+        occurred = datetime.fromtimestamp(time_ms / 1000, JST)
+        if occurred < cutoff:
+            continue
+
+        events.append({
+            "id": event_id,
+            "mag": float(mag),
+            "place": place,
+            "time": occurred,
+            "lon": coords[0],
+            "lat": coords[1],
+            "depth": coords[2] if len(coords) > 2 else None,
+            "url": props.get("url") or "",
+        })
+
+    events.sort(key=lambda event: event["time"])
+    return events
+
+
+def build_usgs_message(event):
+    depth = event["depth"]
+    detail = {
+        "success": True,
+        "source": "USGS",
+        "epicenter": describe_usgs_place(event["place"]),
+        "magnitude": f"M{event['mag']:.1f}",
+        "origin_time": event["time"].isoformat(),
+        "latitude": event["lat"],
+        "longitude": event["lon"],
+        "depth": f"{depth:.0f}km" if isinstance(depth, (int, float)) else "",
+    }
+    entry = {"link": event["url"], "updated": ""}
+    return build_message(entry, detail, USGS_CATEGORY)
+
+
+def process_usgs():
+    """USGSの海外地震を通知する。失敗しても気象庁の通知には影響させない。"""
+    layouts, labels, settings = load_message_layout()
+    if not settings["usgs_enabled"]:
+        return 0
+
+    try:
+        events = fetch_usgs_events(settings)
+    except Exception as error:
+        print("USGS取得エラー（スキップ）:", error)
+        return 0
+
+    seen_status = load_seen_status()
+    new_events = [
+        event for event in events
+        if f"usgs:{event['id']}" not in seen_status
+    ]
+    print("USGS通知候補件数:", len(new_events))
+
+    for index, event in enumerate(new_events):
+        message = build_usgs_message(event)
+        print("-" * 35)
+        print(message)
+
+        if not send_telegram(message):
+            print("USGS通知の送信に失敗。次回実行に持ち越します。")
+            return 1
+
+        seen_status[f"usgs:{event['id']}"] = {"status": "complete"}
+        seen_status = dict(list(seen_status.items())[-MAX_HISTORY:])
+        if not save_seen_ids(seen_status):
+            print("履歴を保存できないため、後続の通知を停止します。")
+            return 1
+
+        if index < len(new_events) - 1:
+            time.sleep(1.1)
+
+    return 0
 
 def chronological_key(prepared_entry):
     value = (
@@ -1309,7 +1484,10 @@ def main():
     print("フィード取得件数:", len(all_entries))
     print("地震情報候補件数:", len(entries))
 
-    return process_entries(entries)
+    result = process_entries(entries)
+    usgs_result = process_usgs()
+    return result or usgs_result
+
 
 def run_with_error_notification():
     try:
