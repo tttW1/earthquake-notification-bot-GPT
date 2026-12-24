@@ -151,5 +151,14 @@
   },
   "https://www.data.jma.go.jp/developer/xml/data/20261223222544_0_VXSE53_010000.xml": {
     "status": "complete"
+  },
+  "https://www.data.jma.go.jp/developer/xml/data/20261224014757_0_VXSE53_010000.xml": {
+    "status": "complete"
+  },
+  "https://www.data.jma.go.jp/developer/xml/data/20261224015903_0_VXSE53_270000.xml": {
+    "status": "complete"
+  },
+  "https://www.data.jma.go.jp/developer/xml/data/20261224041020_0_VXSE53_010000.xml": {
+    "status": "complete"
   }
 }
