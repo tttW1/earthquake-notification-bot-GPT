@@ -1202,7 +1202,6 @@ USGS_FEED_URL = (
     "4.5_day.geojson"
 )
 USGS_CATEGORY = "海外の地震（USGS）"
-USGS_EXCLUDE_WORDS = ("japan",)  # 国内は気象庁の情報があるので除外
 
 COUNTRY_NAMES_JA = {
     "American Samoa": "米領サモア", "Afghanistan": "アフガニスタン",
@@ -1216,7 +1215,7 @@ COUNTRY_NAMES_JA = {
     "Greece": "ギリシャ", "Guam": "グアム", "Guatemala": "グアテマラ",
     "Haiti": "ハイチ", "Hawaii": "ハワイ", "Honduras": "ホンジュラス",
     "India": "インド", "Indonesia": "インドネシア", "Iran": "イラン",
-    "Italy": "イタリア", "Kazakhstan": "カザフスタン",
+    "Italy": "イタリア", "Japan": "日本", "Kazakhstan": "カザフスタン",
     "Kyrgyzstan": "キルギス", "Mexico": "メキシコ",
     "Mongolia": "モンゴル", "Morocco": "モロッコ", "Myanmar": "ミャンマー",
     "Nepal": "ネパール", "New Caledonia": "ニューカレドニア",
@@ -1270,8 +1269,6 @@ def fetch_usgs_events(settings):
         if props.get("type", "earthquake") != "earthquake":
             continue
         if mag < settings["usgs_min_magnitude"]:
-            continue
-        if any(word in place.lower() for word in USGS_EXCLUDE_WORDS):
             continue
 
         occurred = datetime.fromtimestamp(time_ms / 1000, JST)
